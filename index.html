@@ -115,6 +115,9 @@
     <h2><span class="n">4</span>Datos del formulario</h2>
     <div class="hint">Los datos se pasan automáticamente al PDF oficial. Sus datos de médico y establecimiento quedan guardados en este teléfono para la próxima vez.</div>
     <div id="formulario"></div>
+    <div class="info" id="machoteBox" style="margin-top:12px;display:none"><b>📚 Machote de bibliografía de este medicamento</b><span id="machoteEstado" class="hint" style="color:inherit"></span>
+      <div class="acciones" style="margin-top:8px"><button class="b sec full" id="btnGuardarMachote">💾 Guardar evidencia y referencias como machote</button><button class="b lt mini" id="btnExportMachotes">⬆️ Exportar mis machotes</button><label class="b lt mini" style="cursor:pointer;text-align:center">⬇️ Importar machotes<input type="file" id="impMachotes" accept=".json,application/json" style="display:none"></label></div>
+    </div>
   </section>
 
   <!-- 5. Documento -->
@@ -132,7 +135,7 @@
     <iframe id="prev" title="Vista previa del PDF"></iframe>
   </section>
 
-  <footer>Herramienta de apoyo. Verifique siempre la LOM vigente y los formularios oficiales en ccss.sa.cr/formulario-terapeutico.<br>Dr. Luis Diego Flores Salazar · 2026</footer>
+  <footer>Herramienta de apoyo. Verifique siempre la LOM vigente y los formularios oficiales en ccss.sa.cr/formulario-terapeutico.<br><br>Contacto: <a href="mailto:luisflosa@gmail.com" style="color:inherit">luisflosa@gmail.com</a><br>Versión 1.0 | 2026</footer>
 </main>
 
 <div class="barra" id="barra"><div class="in">
@@ -1298,6 +1301,7 @@ function elegirMed(n) {
     d.indicacion = m && m.est === 'trans' && !/;|LOCAL:/.test(m.ind) ? m.ind : (d.indicacion || '');
     sugerirTextos(m, n);
     aplicarPlantilla(n);
+    aplicarMachote(n);
   }
   guardar(); refrescar();
 }
@@ -1419,6 +1423,7 @@ function pintarFormulario() {
     cont.dataset.cerrados = JSON.stringify(n);
   });
   enlazarFormulario(cont);
+  pintarMachote();
 }
 function vacio(v) { return v == null || v === '' || (Array.isArray(v) && (!v.length || v.every(f => Array.isArray(f) ? f.every(x => !x) : !f))); }
 function etiquetaDoc(c, doc) {
@@ -1572,6 +1577,38 @@ async function ver() {
   if (esMovil()) { const w = window.open(pdfURL, '_blank'); if (!w) location.href = pdfURL; return; }
   const p = $('prev'); p.style.display = 'block'; p.src = pdfURL; p.scrollIntoView({ behavior: 'smooth' });
 }
+
+/* ---------- Machotes: la bibliografía que el médico guarda por medicamento se carga sola en solicitudes nuevas ---------- */
+const LS_MACH = 'ccss_machotes_v1';
+const CAMPOS_MACHOTE = ['evidencia', 'beneficio', 'objetivo', 'referencias', 'ref_tipos', 'ref_otra', 'lineamiento', 'situacion_no_contemplada'];
+function machotes() { try { return JSON.parse(localStorage.getItem(LS_MACH) || '{}'); } catch (e) { return {}; } }
+function aplicarMachote(n) {
+  const m = machotes()[n]; if (!m) return;
+  const d = S.datos;
+  CAMPOS_MACHOTE.forEach(k => { if (!vacio(m[k])) { d[k] = Array.isArray(m[k]) ? m[k].slice() : m[k]; if (d._sug) delete d._sug[k]; } });
+}
+function pintarMachote() {
+  const box = $('machoteBox'); if (!box) return;
+  const n = nombreMed(); box.style.display = n && S.doc ? '' : 'none'; if (!n) return;
+  const m = machotes()[n];
+  $('machoteEstado').textContent = m ? ` · Guardado el ${m._fecha || ''}. Se carga solo en cada solicitud nueva de ${n}; si lo cambia, vuelva a guardarlo.` : ` · Aún no hay machote para ${n}. Llene la síntesis de evidencia, el beneficio y las referencias, y guárdelos aquí para no volver a escribirlos.`;
+}
+function bajarArchivo(nombre, blob) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); }
+$('btnGuardarMachote').onclick = () => {
+  const n = nombreMed(); if (!n) return;
+  const all = machotes(), m = { _fecha: new Date().toLocaleDateString('es-CR') };
+  CAMPOS_MACHOTE.forEach(k => { if (!vacio(S.datos[k])) m[k] = S.datos[k]; });
+  if (Object.keys(m).length < 2) { $('machoteEstado').textContent = ' · Primero llene la evidencia o las referencias.'; return; }
+  all[n] = m; try { localStorage.setItem(LS_MACH, JSON.stringify(all)); } catch (e) { }
+  pintarMachote();
+};
+$('btnExportMachotes').onclick = () => bajarArchivo('machotes_medicamentos_CCSS.json', new Blob([JSON.stringify(machotes(), null, 2)], { type: 'application/json' }));
+$('impMachotes').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const inc = JSON.parse(await f.text()); if (typeof inc !== 'object' || Array.isArray(inc)) throw 0; localStorage.setItem(LS_MACH, JSON.stringify(Object.assign(machotes(), inc))); $('machoteEstado').textContent = ` · Se importaron ${Object.keys(inc).length} machotes.`; }
+  catch (err) { $('machoteEstado').textContent = ' · El archivo no es válido.'; }
+  e.target.value = '';
+};
 $('btnImprimir').onclick = imprimir; $('barraImp').onclick = descargar;
 $('btnDescargar').onclick = descargar; $('btnVer').onclick = ver; $('btnCompartir').onclick = compartir;
 try { if (navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] })) $('btnCompartir').style.display = 'block'; } catch (e) { }
